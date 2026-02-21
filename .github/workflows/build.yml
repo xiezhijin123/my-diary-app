@@ -1,0 +1,47 @@
+name: Build Portable Diary App
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build unpacked app
+        run: npx electron-builder --dir --win --x64
+
+      - name: Prepare portable version
+        shell: pwsh
+        run: |
+          $srcDir = Get-ChildItem dist -Directory | Select-Object -First 1
+          $portableDir = "DiaryApp_Portable"
+          Copy-Item $srcDir.FullName -Destination $portableDir -Recurse
+          @'
+          @echo off
+          set ELECTRON_USER_DATA=%~dp0userdata
+          start "" "DiaryApp.exe"
+          '@ | Out-File -FilePath "$portableDir/start.bat" -Encoding ASCII
+
+      - name: Create ZIP
+        shell: pwsh
+        run: Compress-Archive -Path DiaryApp_Portable -DestinationPath DiaryApp_Portable.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiaryApp_Portable
+          path: DiaryApp_Portable.zip

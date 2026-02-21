@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>日记工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <aside class="sidebar">
+      <h2>日记工作台</h2>
+      <button id="todayBtn">今日日记</button>
+      <input type="date" id="datePicker">
+      <button id="trashBtn">回收站</button>
+      <button id="themeToggle">🌙 夜间模式</button>
+    </aside>
+    <main class="main-content">
+      <div id="editorContainer">
+        <h3 id="editorTitle">请选择日期</h3>
+        <textarea id="diaryContent"></textarea>
+        <div class="editor-actions">
+          <button id="saveBtn">保存</button>
+          <button id="deleteBtn">删除</button>
+          <button id="exportBtn">导出</button>
+        </div>
+      </div>
+      <div id="trashContainer" style="display:none;">
+        <h3>回收站</h3>
+        <ul id="deletedList"></ul>
+        <button id="backToEditor">← 返回编辑</button>
+      </div>
+    </main>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+Menu.setApplicationMenu(null);
+const userDataPath = app.getPath('userData');
+const dbPath = path.join(userDataPath, 'diaries.db');
+
+function initDB() {
+  const sqlite3 = require('sqlite3').verbose();
+  const db = new sqlite3.Database(dbPath);
+  db.serialize(() => {
+    db.run(`CREATE TABLE IF NOT EXISTS diaries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT UNIQUE NOT NULL,
+      content TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      is_deleted BOOLEAN DEFAULT 0,
+      deleted_at DATETIME
+    )`);
+  });
+  return db;
+}
+
+let win, globalDb;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1000,
+    height: 700,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+    }
+  });
+  win.loadFile('src/index.html');
+}
+
+app.whenReady().then(() => {
+  globalDb = initDB();
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+// === IPC Handlers ===
+ipcMain.handle('get-diary', (e, date) => {
+  return new Promise((resolve, reject) => {
+    globalDb.get('SELECT * FROM diaries WHERE date = ? AND is_deleted = 0', [date], (err, row) => {
+      resolve(row);
+    });
+  });
+});
+
+ipcMain.handle('save-diary', (e, { date, content }) => {
+  globalDb.run(`
+    INSERT INTO diaries (date, content)
+    VALUES (?, ?)
+    ON CONFLICT(date) DO UPDATE SET content = excluded.content, updated_at = CURRENT_TIMESTAMP
+  `, [date, content]);
+});
+
+ipcMain.handle('delete-diary', (e, date) => {
+  globalDb.run(`UPDATE diaries SET is_deleted = 1, deleted_at = CURRENT_TIMESTAMP WHERE date = ?`, [date]);
+});
+
+ipcMain.handle('list-deleted', () => {
+  return new Promise((resolve) => {
+    globalDb.all('SELECT * FROM diaries WHERE is_deleted = 1 ORDER BY deleted_at DESC', [], (err, rows) => {
+      resolve(rows);
+    });
+  });
+});
+
+ipcMain.handle('restore-diary', (e, date) => {
+  globalDb.run('UPDATE diaries SET is_deleted = 0, deleted_at = NULL WHERE date = ?', [date]);
+});
+
+ipcMain.handle('permanent-delete', (e, date) => {
+  globalDb.run('DELETE FROM diaries WHERE date = ?', [date]);
+});
+
+ipcMain.handle('export-diary', async (e, diary) => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: `diary_${diary.date}.json`,
+    filters: [{ name: 'JSON Files', extensions: ['json'] }]
+  });
+  if (!result.canceled) {
+    fs.writeFileSync(result.filePath, JSON.stringify(diary, null, 2));
+  }
+});
+
+ipcMain.handle('import-diary', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    filters: [{ name: 'JSON Files', extensions: ['json'] }],
+    properties: ['openFile']
+  });
+  if (!result.canceled) {
+    const data = JSON.parse(fs.readFileSync(result.filePaths[0], 'utf8'));
+    if (data.date && data.content) {
+      globalDb.run(`
+        INSERT INTO diaries (date, content)
+        VALUES (?, ?)
+        ON CONFLICT(date) DO UPDATE SET content = excluded.content
+      `, [data.date, data.content]);
+      return true;
+    }
+  }
+  return false;
+});
